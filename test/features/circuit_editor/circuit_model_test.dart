@@ -221,14 +221,13 @@ void main() {
       expect(container.read(ladderProvider), isA<LadderFailed>());
     });
 
-    test('delete parts, wires and orphan junctions', () {
+    test('delete parts and wires; junctions with two wires are joined', () {
       notifier.delete('C1');
       expect(doc().part('C1'), isNull);
       expect(doc().wires.any((w) => w.touches('C1.a') || w.touches('C1.b')), isFalse);
-      expect(doc().junction('j1'), isNotNull);
-      notifier.delete('w3');
-      notifier.delete('w6');
+      // j1 is left with two wires: joined into one, L1.b straight to the source.
       expect(doc().junction('j1'), isNull);
+      expect(doc().wires.any((w) => w.touches('L1.b') && w.touches('src.a')), isTrue);
       notifier.delete('j9');
       expect(doc().parts, hasLength(5));
     });
@@ -239,6 +238,9 @@ void main() {
       expect(notifier.connect('R1.a', 'nowhere'), isFalse);
       expect(notifier.connect('R1.a', 'R1.b'), isTrue);
       expect(notifier.connect('R1.b', 'R1.a'), isFalse);
+      // Already connected through other wires: nothing.
+      expect(notifier.connect('L1.b', 'C1.a'), isFalse);
+      expect(notifier.connect('L1.b', 'j1'), isFalse);
       expect(doc().wires.last.id, 'w7');
     });
 

@@ -53,26 +53,53 @@ void main() {
     });
 
     test('reconnect a wire end', () {
-      // Move the source end of w6 (j1 → src) to L1.b: same node, still a ladder.
+      // Move the j1 end of w6 (j1 → src) to L1.b: same node. j1 keeps two wires and is joined.
       expect(notifier.reconnect('w6', atStart: true, endpoint: 'L1.b'), isTrue);
       expect(doc().wires.firstWhere((w) => w.id == 'w6').from, 'L1.b');
+      expect(doc().junction('j1'), isNull);
       expect(order(), ['TL1', 'L1', 'C1']);
-      // Not onto its own other end, not onto an unknown endpoint, not duplicating a wire.
+      // Not onto its own other end, not onto an unknown endpoint, not where it is already.
       expect(notifier.reconnect('w6', atStart: true, endpoint: 'src.a'), isFalse);
       expect(notifier.reconnect('w6', atStart: true, endpoint: 'nope'), isFalse);
       expect(notifier.reconnect('w6', atStart: true, endpoint: 'L1.b'), isFalse);
-      expect(notifier.reconnect('w3', atStart: false, endpoint: 'src.a'), isFalse);
-      // Moving w4's top end off j1 to TL1.b: C1 becomes a shunt before L1.
-      expect(notifier.reconnect('w4', atStart: true, endpoint: 'TL1.b'), isTrue);
+      final toC1 = doc().wires.firstWhere((w) => w.touches('C1.a'));
+      // Not onto something the other end reaches anyway: w6's source end onto C1.a, which
+      // L1.b already reaches through the wire to C1 (a loop).
+      expect(notifier.reconnect('w6', atStart: false, endpoint: 'C1.a'), isFalse);
+      // Moving the L1 end of the wire to C1 over to TL1.b: C1 becomes a shunt before L1.
+      expect(notifier.reconnect(toC1.id, atStart: toC1.to == 'C1.a', endpoint: 'TL1.b'), isTrue);
       expect(order(), ['TL1', 'C1', 'L1']);
     });
 
-    test('a junction left without wires goes away', () {
-      notifier.reconnect('w3', atStart: false, endpoint: 'src.a');
-      notifier.reconnect('w4', atStart: true, endpoint: 'src.a');
-      expect(doc().junction('j1'), isNotNull); // w6 still ends there
-      notifier.delete('w6');
+    test('disconnect a part', () {
+      expect(notifier.disconnect('C1'), isTrue);
+      expect(doc().isConnected('C1.a'), isFalse);
+      expect(doc().isConnected('C1.b'), isFalse);
       expect(doc().junction('j1'), isNull);
+      expect(doc().isConnected('GND1.a'), isFalse);
+      expect(notifier.disconnect('C1'), isFalse);
+    });
+
+    test('tidying: loops, dangling junctions, self wires', () {
+      final messy = doc().copyWith(
+        junctions: [
+          ...doc().junctions,
+          const Junction('j7', Offset(30, 30)),
+          const Junction('j8', Offset(31, 30)),
+        ],
+        wires: [
+          ...doc().wires,
+          const EditorWire('x1', 'L1.b', 'src.a'), // closes a loop through j1
+          const EditorWire('x2', 'j7', 'j7'), // to itself
+          const EditorWire('x3', 'j7', 'j8'), // dangling pair
+          const EditorWire('x4', 'TL1.a', 'nope'), // missing end
+        ],
+      );
+      notifier.replace(messy);
+      expect(doc().wires.map((w) => w.id), ['w1', 'w2', 'w3', 'w4', 'w5', 'w6']);
+      expect(doc().junctions.map((j) => j.id), ['j1']);
+      final clean = CircuitDoc.example();
+      expect(clean.normalized(), same(clean));
     });
 
     test('reconnect onto a wire splits it', () {

@@ -151,6 +151,17 @@ class PartEditor extends ConsumerWidget {
               ),
             ),
             IconButton(
+              key: const Key('disconnect'),
+              tooltip: 'Disconnect all wires',
+              icon: const Icon(Icons.link_off),
+              onPressed:
+                  part.localTerminals.keys.any(
+                    (t) => ref.watch(circuitProvider).isConnected('${part.id}.$t'),
+                  )
+                  ? () => notifier.disconnect(part.id)
+                  : null,
+            ),
+            IconButton(
               key: const Key('rotate'),
               tooltip: 'Rotate',
               icon: const Icon(Icons.rotate_right),

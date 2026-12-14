@@ -228,10 +228,13 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
   /// Where a wire dragged from [_dragId] would connect at [p].
   EditorHit? _dropTarget(CircuitDoc doc, Offset p) {
     final hit = hitTest(doc, p, _tolerance);
+    // Only what is not connected to the dragged terminal yet.
     return switch (hit) {
-      TerminalHit(:final endpoint) when endpoint != _dragId => hit,
-      JunctionHit() => hit,
-      WireHit(:final id) when !doc.wires.firstWhere((w) => w.id == id).touches(_dragId!) => hit,
+      TerminalHit(:final endpoint) when !doc.sameNet(endpoint, _dragId!) => hit,
+      JunctionHit(:final id) when !doc.sameNet(id, _dragId!) => hit,
+      WireHit(:final id)
+          when !doc.sameNet(doc.wires.firstWhere((w) => w.id == id).from, _dragId!) =>
+        hit,
       _ => null,
     };
   }
@@ -241,11 +244,21 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
   EditorHit? _reconnectTarget(CircuitDoc doc, Offset p) {
     final wire = doc.wires.firstWhere((w) => w.id == _dragId);
     final fixed = _reconnectStart ? wire.to : wire.from;
+    // Not onto anything the fixed end reaches without this wire.
+    final without = doc.copyWith(
+      wires: [
+        for (final w in doc.wires)
+          if (w.id != wire.id) w,
+      ],
+    );
     final hit = hitTest(doc, p, _tolerance);
     return switch (hit) {
-      TerminalHit(:final endpoint) when endpoint != fixed => hit,
-      JunctionHit(:final id) when id != fixed => hit,
-      WireHit(:final id) when id != wire.id => hit,
+      TerminalHit(:final endpoint) when !without.sameNet(endpoint, fixed) => hit,
+      JunctionHit(:final id) when !without.sameNet(id, fixed) => hit,
+      WireHit(:final id)
+          when id != wire.id &&
+              !without.sameNet(doc.wires.firstWhere((w) => w.id == id).from, fixed) =>
+        hit,
       _ => null,
     };
   }

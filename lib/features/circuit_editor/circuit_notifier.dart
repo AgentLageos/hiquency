@@ -22,7 +22,8 @@ class CircuitNotifier extends Notifier<CircuitDoc> {
   @override
   CircuitDoc build() => CircuitDoc.example();
 
-  void _apply(CircuitDoc doc) {
+  void _apply(CircuitDoc next) {
+    final doc = next.normalized();
     if (identical(doc, state)) return;
     if (_gestureStart == null) {
       _past.add(state);
@@ -212,16 +213,16 @@ class CircuitNotifier extends Notifier<CircuitDoc> {
   }
 
   static CircuitDoc? _connected(CircuitDoc doc, String from, String to) {
-    if (from == to) return null;
     if (doc.endpointPosition(from) == null || doc.endpointPosition(to) == null) return null;
-    if (doc.wires.any((w) => w.touches(from) && w.touches(to))) return null;
+    if (doc.sameNet(from, to)) return null; // already connected
     return doc.copyWith(wires: [...doc.wires, EditorWire(doc.freshId('w'), from, to)]);
   }
 
   /// Connects [from] to the wire [wireId] at [point]: the wire is split there by a new junction.
+  /// Nothing happens if [from] is already connected to that wire.
   void connectToWire(String from, String wireId, Offset point) {
     final wire = state.wires.where((w) => w.id == wireId).firstOrNull;
-    if (wire == null || wire.touches(from)) return;
+    if (wire == null || state.sameNet(from, wire.from)) return;
     final (split, junction) = _split(state, wireId, point)!;
     _apply(_connected(split, from, junction)!);
   }
@@ -262,7 +263,9 @@ class CircuitNotifier extends Notifier<CircuitDoc> {
     required String targetId,
     required Offset point,
   }) {
-    if (wireId == targetId) return false;
+    final wire = state.wires.where((w) => w.id == wireId).firstOrNull;
+    final target = state.wires.where((w) => w.id == targetId).firstOrNull;
+    if (wire == null || target == null || wireId == targetId) return false;
     final split = _split(state, targetId, point);
     if (split == null) return false;
     final doc = _reconnected(split.$1, wireId, atStart, split.$2);
@@ -276,10 +279,15 @@ class CircuitNotifier extends Notifier<CircuitDoc> {
     if (wire == null || doc.endpointPosition(endpoint) == null) return null;
     final other = atStart ? wire.to : wire.from;
     final old = atStart ? wire.from : wire.to;
-    if (endpoint == other || endpoint == old) return null;
-    if (doc.wires.any((w) => w.id != wireId && w.touches(endpoint) && w.touches(other))) {
-      return null;
-    }
+    if (endpoint == old) return null;
+    // Not onto something the other end is already connected to without this wire.
+    final without = doc.copyWith(
+      wires: [
+        for (final w in doc.wires)
+          if (w.id != wireId) w,
+      ],
+    );
+    if (without.sameNet(endpoint, other)) return null;
     final moved = atStart
         ? EditorWire(wire.id, endpoint, wire.to)
         : EditorWire(wire.id, wire.from, endpoint);
@@ -291,6 +299,18 @@ class CircuitNotifier extends Notifier<CircuitDoc> {
           if (j.id != old || wires.any((w) => w.touches(j.id))) j,
       ],
     );
+  }
+
+  /// Removes all wires from the terminals of part [id] (junctions that are left with fewer
+  /// than three wires are tidied away). Returns whether there were any.
+  bool disconnect(String id) {
+    final wires = [
+      for (final w in state.wires)
+        if (!w.from.startsWith('$id.') && !w.to.startsWith('$id.')) w,
+    ];
+    if (wires.length == state.wires.length) return false;
+    _apply(state.copyWith(wires: wires));
+    return true;
   }
 
   /// Sets the frequency in Hz; throws an [ArgumentError] unless it is finite and > 0.

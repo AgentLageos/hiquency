@@ -7,8 +7,9 @@ import 'circuit_model.dart';
 /// - Part bodies are obstacles, the space around them costs extra; so are terminals and junctions other than the
 ///   wire's own ends, so a wire never seems to connect where it does not.
 /// - A wire leaves and enters a terminal along its lead, or sideways at the cost of a corner.
-/// - Corners cost extra, running along an earlier wire costs a lot (it would look like one
-///   wire), crossing one costs a little. Wires are routed in order, each seeing the earlier ones.
+/// - Corners cost extra, running along a wire of another net costs a lot (it would look like
+///   one wire), crossing one costs a little; wires of the same net may share a path. Wires
+///   are routed in order, each seeing the earlier ones.
 /// - If no path exists, the wire falls back to [routeWire].
 class WireRouter {
   WireRouter(this.doc) {
@@ -50,8 +51,8 @@ class WireRouter {
       final i = _indexOf(j.position);
       if (i != null) _connection[i] = true;
     }
-    _horizontalUse = List.filled(_width * _height, false);
-    _verticalUse = List.filled(_width * _height, false);
+    _horizontalUse = List.filled(_width * _height, _free);
+    _verticalUse = List.filled(_width * _height, _free);
   }
 
   final CircuitDoc doc;
@@ -71,7 +72,13 @@ class WireRouter {
   late final List<bool> _blocked, _nearBody, _connection;
 
   /// Grid edges used by routed wires: from point i to the right / downwards.
-  late final List<bool> _horizontalUse, _verticalUse;
+  late final List<int> _horizontalUse, _verticalUse;
+
+  /// Edge marks: free, or the net using it, or [_mixed] for several nets.
+  static const int _free = -1, _mixed = -2;
+
+  /// The net of the wire being routed.
+  int _net = _free;
 
   int? _index(int x, int y) {
     final cx = x - _minX, cy = y - _minY;
@@ -104,6 +111,7 @@ class WireRouter {
       final a = doc.endpointPosition(w.from), b = doc.endpointPosition(w.to);
       if (a == null || b == null) continue;
       final dirA = doc.endpointDirection(w.from), dirB = doc.endpointDirection(w.to);
+      _net = doc.nets[w.from] ?? _free;
       final route = _search(a, dirA, b, dirB) ?? routeWire(a, dirA, b, dirB);
       _mark(route);
       routes[w.id] = route;
@@ -122,15 +130,14 @@ class WireRouter {
         final from = d.dx + d.dy > 0 ? p : q; // the edge is stored at its left / upper point
         final i = _indexOf(from);
         if (i == null) continue;
-        if (d.dy.abs() < 1e-9) {
-          _horizontalUse[i] = true;
-        } else {
-          _verticalUse[i] = true;
-        }
+        final marks = d.dy.abs() < 1e-9 ? _horizontalUse : _verticalUse;
+        marks[i] = marks[i] == _free || marks[i] == _net ? _net : _mixed;
       }
     }
   }
 
+  /// Whether a wire of another net uses the edge from (x, y) in [heading]. Wires of the same
+  /// net may share a path: it is one node, and the dots show where it branches.
   bool _edgeUsed(int x, int y, int heading) {
     final (ex, ey) = switch (heading) {
       0 => (x, y),
@@ -140,10 +147,11 @@ class WireRouter {
     };
     final i = _index(ex, ey);
     if (i == null) return false;
-    return heading.isEven ? _horizontalUse[i] : _verticalUse[i];
+    final mark = heading.isEven ? _horizontalUse[i] : _verticalUse[i];
+    return mark != _free && mark != _net;
   }
 
-  /// Whether another wire passes through point i (any edge at it).
+  /// Whether a wire of another net passes through (x, y).
   bool _pointUsed(int x, int y) {
     for (var h = 0; h < 4; h++) {
       if (_edgeUsed(x, y, h)) return true;

@@ -196,14 +196,134 @@ class CircuitDoc {
 
   int _wiresAt(String endpoint) => wires.where((w) => w.touches(endpoint)).length;
 
-  /// Where connection dots go: points where three or more branches meet (the wires at a
-  /// junction; the wires plus the lead at a terminal).
-  List<Offset> get connectionDots => [
-    for (final j in junctions)
-      if (_wiresAt(j.id) >= 3) j.position,
-    for (final (endpoint, at) in terminals)
-      if (_wiresAt(endpoint) + 1 >= 3) at,
-  ];
+  /// The net of each endpoint (terminal or junction): endpoints joined by wires share a net
+  /// number. Nets are only what is drawn; ground symbols are separate nets here.
+  late final Map<String, int> nets = () {
+    final parent = <String, String>{
+      for (final (e, _) in terminals) e: e,
+      for (final j in junctions) j.id: j.id,
+    };
+    String find(String x) {
+      while (parent[x] != x) {
+        x = parent[x] = parent[parent[x]!]!;
+      }
+      return x;
+    }
+
+    for (final w in wires) {
+      if (!parent.containsKey(w.from) || !parent.containsKey(w.to)) continue;
+      parent[find(w.from)] = find(w.to);
+    }
+    final numbers = <String, int>{};
+    return {for (final e in parent.keys) e: numbers.putIfAbsent(find(e), () => numbers.length)};
+  }();
+
+  /// Whether [a] and [b] are already connected by wires (the same endpoint counts).
+  bool sameNet(String a, String b) => a == b || (nets[a] != null && nets[a] == nets[b]);
+
+  /// Where connection dots go: points where the drawn lines of one net branch three or more
+  /// ways (wires, and the lead at a terminal). Lines of different nets that cross get none.
+  late final List<Offset> connectionDots = () {
+    // Per net and grid point: the directions (bits: right, down, left, up) lines leave in.
+    final directions = <(int, int, int), int>{};
+    int bit(Offset d) => d.dx > 0.5
+        ? 1
+        : d.dy > 0.5
+        ? 2
+        : d.dx < -0.5
+        ? 4
+        : 8;
+    void add(int net, Offset p, Offset d) {
+      final key = (net, p.dx.round(), p.dy.round());
+      directions[key] = (directions[key] ?? 0) | bit(d);
+    }
+
+    for (final w in wires) {
+      final net = nets[w.from];
+      final route = routes[w.id];
+      if (net == null || route == null) continue;
+      for (var k = 1; k < route.length; k++) {
+        final a = route[k - 1], b = route[k];
+        final steps = (b - a).distance.round();
+        if (steps == 0) continue;
+        final d = (b - a) / steps.toDouble();
+        for (var s = 0; s < steps; s++) {
+          add(net, a + d * s.toDouble(), d);
+          add(net, a + d * (s + 1).toDouble(), -d);
+        }
+      }
+    }
+    for (final (endpoint, at) in terminals) {
+      final net = nets[endpoint];
+      final lead = endpointDirection(endpoint);
+      if (net != null && lead != null && isConnected(endpoint)) add(net, at, -lead);
+    }
+    return [
+      for (final MapEntry(key: (_, x, y), value: bits) in directions.entries)
+        if ((bits & 1) + (bits >> 1 & 1) + (bits >> 2 & 1) + (bits >> 3 & 1) >= 3)
+          Offset(x.toDouble(), y.toDouble()),
+    ];
+  }();
+
+  /// The same drawing, tidied: wires to missing endpoints, wires to themselves, duplicate wires
+  /// and wires that close a loop within a net are removed; junctions with no or one wire are
+  /// removed (with that wire), junctions with two wires are joined into one wire. Applied
+  /// after every edit, so the wiring stays a plain tree per net.
+  CircuitDoc normalized() {
+    final endpoints = {for (final (e, _) in terminals) e, for (final j in junctions) j.id};
+    var ws = [
+      for (final w in wires)
+        if (endpoints.contains(w.from) && endpoints.contains(w.to) && w.from != w.to) w,
+    ];
+    final js = [...junctions];
+    var changed = true;
+    while (changed) {
+      changed = false;
+      // Loops: keep the earlier wires of each net.
+      final parent = <String, String>{};
+      String find(String x) {
+        parent.putIfAbsent(x, () => x);
+        while (parent[x] != x) {
+          x = parent[x] = parent[parent[x]!]!;
+        }
+        return x;
+      }
+
+      final kept = <EditorWire>[];
+      for (final w in ws) {
+        final a = find(w.from), b = find(w.to);
+        if (a == b) {
+          changed = true;
+          continue;
+        }
+        parent[a] = b;
+        kept.add(w);
+      }
+      ws = kept;
+      // Junctions with fewer than three wires.
+      for (final j in [...js]) {
+        final at = [
+          for (final w in ws)
+            if (w.touches(j.id)) w,
+        ];
+        if (at.length >= 3) continue;
+        js.remove(j);
+        changed = true;
+        ws.removeWhere((w) => w.touches(j.id));
+        if (at.length == 2) {
+          final a = at[0].from == j.id ? at[0].to : at[0].from;
+          final b = at[1].from == j.id ? at[1].to : at[1].from;
+          if (a != b) ws.add(EditorWire(at[0].id, a, b));
+        }
+      }
+    }
+    if (ws.length == wires.length &&
+        js.length == junctions.length &&
+        [for (var k = 0; k < ws.length; k++) identical(ws[k], wires[k])].every((x) => x)) {
+      return this;
+    }
+    return copyWith(wires: ws, junctions: js);
+  }
 
   /// Terminals without a wire and junctions with fewer than two: open ends.
   List<Offset> get openEnds => [

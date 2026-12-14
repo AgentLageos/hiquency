@@ -106,6 +106,9 @@ void main() {
       ],
     );
     expectCleanRoutes(doc);
+    // Three nets crossing: no dots.
+    expect(doc.connectionDots, isEmpty);
+    expect(doc.nets['a'], isNot(doc.nets['c']));
   });
 
   test('falls back to the simple route when boxed in', () {
