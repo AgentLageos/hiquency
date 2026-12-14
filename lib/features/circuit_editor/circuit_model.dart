@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../rf/rf.dart';
+import 'wire_router.dart';
 
 /// A part placed in the editor. Positions are in grid units; [rotation] counts quarter turns
 /// clockwise. Only the fields of its [kind] are used:
@@ -186,12 +187,31 @@ class CircuitDoc {
     return part.direction(terminal);
   }
 
-  /// The path of wire [w] at right angles (see [routeWire]), or null if an endpoint is missing.
-  List<Offset>? wireRoute(EditorWire w) {
-    final a = endpointPosition(w.from), b = endpointPosition(w.to);
-    if (a == null || b == null) return null;
-    return routeWire(a, endpointDirection(w.from), b, endpointDirection(w.to));
-  }
+  /// The paths of all wires at right angles, by wire id (see [WireRouter]). Computed once
+  /// per document.
+  late final Map<String, List<Offset>> routes = WireRouter(this).routeAll();
+
+  /// The path of wire [w], or null if an endpoint is missing.
+  List<Offset>? wireRoute(EditorWire w) => routes[w.id];
+
+  int _wiresAt(String endpoint) => wires.where((w) => w.touches(endpoint)).length;
+
+  /// Where connection dots go: points where three or more branches meet (the wires at a
+  /// junction; the wires plus the lead at a terminal).
+  List<Offset> get connectionDots => [
+    for (final j in junctions)
+      if (_wiresAt(j.id) >= 3) j.position,
+    for (final (endpoint, at) in terminals)
+      if (_wiresAt(endpoint) + 1 >= 3) at,
+  ];
+
+  /// Terminals without a wire and junctions with fewer than two: open ends.
+  List<Offset> get openEnds => [
+    for (final j in junctions)
+      if (_wiresAt(j.id) < 2) j.position,
+    for (final (endpoint, at) in terminals)
+      if (_wiresAt(endpoint) == 0) at,
+  ];
 
   /// All terminal endpoints with their positions.
   Iterable<(String, Offset)> get terminals sync* {

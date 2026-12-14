@@ -133,9 +133,20 @@ class EditorPainter extends CustomPainter {
       _part(canvas, part, partColors[part.id] ?? colors.ink);
     }
 
-    // Junctions: dots; selected ones ringed.
+    // Connection dots where three or more branches meet: the wires at a junction, or the
+    // wires plus the lead at a terminal. Open ends get a ring in the error colour.
+    final dot = Paint()..color = colors.ink;
+    final ring = Paint()
+      ..color = colors.error
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _stroke;
+    for (final p in doc.connectionDots) {
+      canvas.drawCircle(p, 0.22, dot);
+    }
+    for (final p in doc.openEnds) {
+      canvas.drawCircle(p, 0.28, ring);
+    }
     for (final j in doc.junctions) {
-      canvas.drawCircle(j.position, 0.22, Paint()..color = colors.ink);
       if (j.id == selection) {
         canvas.drawCircle(
           j.position,
@@ -146,20 +157,6 @@ class EditorPainter extends CustomPainter {
             ..strokeWidth = _stroke,
         );
       }
-    }
-    // Terminals: a dot where several wires meet, open ones as rings in the error colour.
-    for (final (endpoint, at) in doc.terminals) {
-      final wires = doc.wires.where((w) => w.touches(endpoint)).length;
-      if (wires >= 2) canvas.drawCircle(at, 0.22, Paint()..color = colors.ink);
-      if (wires > 0) continue;
-      canvas.drawCircle(
-        at,
-        0.28,
-        Paint()
-          ..color = colors.error
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _stroke,
-      );
     }
 
     final drag = dragWire;
