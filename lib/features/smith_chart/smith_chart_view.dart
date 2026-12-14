@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/palette.dart';
+import '../circuit_editor/circuit_notifier.dart';
 import '../settings/chart_settings.dart';
 import 'chart_painters.dart';
 import 'chart_state.dart';
@@ -74,8 +74,11 @@ class _SmithChartViewState extends ConsumerState<SmithChartView> {
     final theme = Theme.of(context);
     final inverted = ref.watch(chartSettingsProvider.select((s) => s.inverted));
     final segments = ref.watch(chartSegmentsProvider);
-    final selected = ref.watch(selectedStageProvider);
-    final colors = [for (var i = 0; i < segments.length; i++) paletteColor(i)];
+    final segmentParts = ref.watch(chartSegmentPartsProvider);
+    final partColors = ref.watch(partColorsProvider);
+    final selection = ref.watch(selectionProvider);
+    final selected = selection == null ? -1 : segmentParts.indexOf(selection);
+    final colors = [for (final id in segmentParts) partColors[id] ?? theme.colorScheme.onSurface];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -113,8 +116,8 @@ class _SmithChartViewState extends ConsumerState<SmithChartView> {
             onTapUp: (d) {
               final hit = nearestSegment(d.localPosition, segments, geometry!, _transform);
               ref
-                  .read(selectedStageProvider.notifier)
-                  .toggle(hit != null && hit.$2 < 16 ? hit.$1 : null);
+                  .read(selectionProvider.notifier)
+                  .select(hit != null && hit.$2 < 16 ? segmentParts[hit.$1] : null);
             },
             child: ClipRect(
               child: Stack(
@@ -131,7 +134,7 @@ class _SmithChartViewState extends ConsumerState<SmithChartView> {
                         segments: segments,
                         colors: colors,
                         markerColor: theme.colorScheme.onSurface,
-                        highlighted: selected,
+                        highlighted: selected < 0 ? null : selected,
                       ),
                     ),
                   ),

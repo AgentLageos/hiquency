@@ -31,12 +31,6 @@ void main() {
     expect(find.text('series L 1.63 nH'), findsOneWidget);
   });
 
-  testWidgets('narrow screens put the panel over the chart', (tester) async {
-    await pumpApp(tester, size: const Size(600, 900));
-    expect(find.byType(SmithChartView), findsOneWidget);
-    expect(find.text('Z_in'), findsOneWidget);
-  });
-
   testWidgets('follows the system brightness', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -57,11 +51,17 @@ void main() {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('zRefButton')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'abc');
+    await tester.enterText(
+      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+      'abc',
+    );
     await tester.tap(find.text('OK'));
     await tester.pump();
     expect(find.textContaining('Enter a resistance'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), '75 Ω');
+    await tester.enterText(
+      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+      '75 Ω',
+    );
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(find.text('Z₀ = 75 Ω'), findsOneWidget);

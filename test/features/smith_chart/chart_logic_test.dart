@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hiquency/features/settings/chart_settings.dart';
 import 'package:hiquency/features/smith_chart/chart_painters.dart';
 import 'package:hiquency/features/smith_chart/chart_state.dart';
-import 'package:hiquency/features/smith_chart/demo_circuit.dart';
+import 'package:hiquency/features/circuit_editor/circuit_notifier.dart';
 import 'package:hiquency/features/smith_chart/input_panel.dart';
 import 'package:hiquency/features/smith_chart/view_transform.dart';
 import 'package:hiquency/rf/rf.dart';
@@ -24,30 +24,24 @@ void main() {
     expect(() => notifier.setZRef(double.nan), throwsArgumentError);
   });
 
-  test('the demo circuit is matched, and follows Z_ref', () {
+  test('the example circuit is matched, and follows Z_ref', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    final result = container.read(chainResultProvider);
+    final result = container.read(chainResultProvider)!;
     expect(result.figures().returnLossDb, greaterThan(50));
     expect(container.read(chartSegmentsProvider), hasLength(3));
     container.read(chartSettingsProvider.notifier).setZRef(75);
-    final at75 = container.read(chainResultProvider);
+    final at75 = container.read(chainResultProvider)!;
     expect(at75.zRef, 75);
     expect(at75.zIn.closeTo(result.zIn, 1e-9), isTrue);
     expect(at75.figures().returnLossDb, lessThan(20));
-  });
-
-  test('selection toggles', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final notifier = container.read(selectedStageProvider.notifier);
-    notifier.toggle(1);
-    expect(container.read(selectedStageProvider), 1);
-    notifier.toggle(1);
-    expect(container.read(selectedStageProvider), isNull);
-    notifier.toggle(2);
-    notifier.toggle(null);
-    expect(container.read(selectedStageProvider), isNull);
+    expect(container.read(chartSegmentPartsProvider), ['TL1', 'L1', 'C1']);
+    expect(container.read(partColorsProvider).keys, ['TL1', 'L1', 'C1']);
+    // An invalid drawing: no result, no segments.
+    container.read(circuitProvider.notifier).delete('w6');
+    expect(container.read(chainResultProvider), isNull);
+    expect(container.read(chartSegmentsProvider), isEmpty);
+    expect(container.read(chartSegmentPartsProvider), isEmpty);
   });
 
   test('describeStage', () {
@@ -66,7 +60,6 @@ void main() {
       describeStage(LineStage(TransmissionLine(length: LineLength.mm(12.5)))),
       'line 12.5 mm · 50 Ω',
     );
-    expect(DemoCircuit.standard().chain.stages, hasLength(3));
   });
 
   test('geometry and nearest segment', () {

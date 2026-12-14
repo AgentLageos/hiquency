@@ -2,14 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
-import '../../core/palette.dart';
 import '../../rf/rf.dart';
 import '../settings/chart_settings.dart';
 import 'chart_state.dart';
-import 'demo_circuit.dart';
+import '../circuit_editor/circuit_notifier.dart';
 
 /// The circuit's elements and the input figures (PLAN 2.3): Z_in (Y_in on the admittance
-/// chart), Γ, SWR, return loss and the matched indicator.
+/// chart), Γ, SWR, return loss and the matched indicator. While the drawing is not a ladder
+/// network, the problems instead.
 class InputPanel extends ConsumerWidget {
   const InputPanel({super.key, this.matchThresholdDb = 20});
 
@@ -18,13 +18,50 @@ class InputPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final circuit = ref.watch(demoCircuitProvider);
     final settings = ref.watch(chartSettingsProvider);
-    final result = ref.watch(chainResultProvider);
-    final selected = ref.watch(selectedStageProvider);
-    final figures = result.figures();
-    final matched = figures.isMatched(matchThresholdDb);
+    final derived = ref.watch(ladderProvider);
+    final selection = ref.watch(selectionProvider);
+    final colors = ref.watch(partColorsProvider);
     final label = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+
+    final ladder = switch (derived) {
+      LadderOk(:final ladder) => ladder,
+      LadderFailed() => null,
+    };
+    if (derived is LadderFailed) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.error_outline, color: theme.colorScheme.error),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Not a ladder network', style: theme.textTheme.titleSmall)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final e in derived.errors)
+                InkWell(
+                  onTap: e.partIds.isEmpty
+                      ? null
+                      : () => ref.read(selectionProvider.notifier).select(e.partIds.first),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text('• ${e.message}', style: theme.textTheme.bodyMedium),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    final result = ref.watch(chainResultProvider)!;
+    final figures = result.figures(zSource: ladder!.source);
+    final matched = figures.isMatched(matchThresholdDb);
 
     Widget row(String name, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 1),
@@ -43,25 +80,26 @@ class InputPanel extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            row('f', formatSi(circuit.frequency, unit: 'Hz')),
-            row('Load', formatComplex(circuit.load)),
-            const Divider(height: 16),
-            for (var i = 0; i < circuit.stages.length; i++)
+            row('Load', formatComplex(ladder.load)),
+            if (ladder.stages.isNotEmpty) const Divider(height: 16),
+            for (final stage in ladder.stages)
               InkWell(
-                onTap: () => ref.read(selectedStageProvider.notifier).toggle(i),
+                onTap: () => ref.read(selectionProvider.notifier).toggle(stage.partId),
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 4),
                   decoration: BoxDecoration(
-                    color: i == selected ? paletteColor(i).withValues(alpha: 0.15) : null,
+                    color: stage.partId == selection
+                        ? colors[stage.partId]?.withValues(alpha: 0.15)
+                        : null,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Row(
                     children: [
-                      Container(width: 12, height: 12, color: paletteColor(i)),
+                      Container(width: 12, height: 12, color: colors[stage.partId]),
                       const SizedBox(width: 8),
-                      SizedBox(width: 36, child: Text(circuit.stages[i].name)),
-                      Expanded(child: Text(describeStage(circuit.stages[i].stage), style: label)),
+                      SizedBox(width: 40, child: Text(stage.partId)),
+                      Expanded(child: Text(describeStage(stage.stage), style: label)),
                     ],
                   ),
                 ),
@@ -71,12 +109,14 @@ class InputPanel extends ConsumerWidget {
               row('Y_in', formatComplex(admittance(result.zIn).scale(1000), unit: 'mS'))
             else
               row('Z_in', formatComplex(result.zIn)),
+            if (ladder.source != null) row('Target', formatComplex(ladder.source!.conjugate)),
             row(
               'Γ',
               '${figures.matchGamma.abs.toStringAsFixed(3)} ∠ ${formatDegrees(figures.matchGamma.arg)}',
             ),
             row('SWR', formatRatio(figures.swr)),
             row('RL', formatDb(figures.returnLossDb)),
+            if (figures.mismatchLossDb != null) row('ML', formatDb(figures.mismatchLossDb!)),
             const SizedBox(height: 8),
             Chip(
               avatar: Icon(

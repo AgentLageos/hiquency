@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'features/circuit_editor/circuit_editor_view.dart';
+import 'features/circuit_editor/inspector.dart';
 import 'features/settings/chart_settings.dart';
 import 'features/smith_chart/input_panel.dart';
 import 'features/smith_chart/smith_chart_view.dart';
@@ -28,11 +30,11 @@ class HiquencyApp extends StatelessWidget {
   }
 }
 
-/// Milestone 2: the Smith chart with a fixed test circuit and its input panel. The editor
-/// joins in milestone 4.
-/// From this width on, the input panel sits beside the chart.
+/// From this width on, details, editor and chart sit side by side.
 const double wideLayoutWidth = 900;
 
+/// The editor, the Smith chart and the details (inspector and input figures). Wide screens
+/// show all three side by side; narrow ones one at a time in tabs.
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
 
@@ -40,50 +42,66 @@ class HomeShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(chartSettingsProvider);
     final notifier = ref.read(chartSettingsProvider.notifier);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Hiquency'),
-        actions: [
-          TextButton(
-            key: const Key('zRefButton'),
-            onPressed: () => _editZRef(context, ref),
-            child: Text('Z₀ = ${formatSi(settings.zRef, unit: 'Ω')}'),
-          ),
-          const SizedBox(width: 8),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Z'), tooltip: 'Impedance chart'),
-              ButtonSegment(value: true, label: Text('Y'), tooltip: 'Admittance chart'),
-            ],
-            selected: {settings.inverted},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => notifier.setInverted(s.first),
-          ),
-          const SizedBox(width: 12),
-        ],
+    final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
+    final actions = [
+      TextButton(
+        key: const Key('zRefButton'),
+        onPressed: () => _editZRef(context, ref),
+        child: Text('Z₀ = ${formatSi(settings.zRef, unit: 'Ω')}'),
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // Wide: the panel beside the chart; narrow: over its corner (PLAN 2.7 comes later).
-          if (constraints.maxWidth >= wideLayoutWidth) {
-            return const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 300,
-                  child: SingleChildScrollView(padding: EdgeInsets.all(8), child: InputPanel()),
-                ),
-                Expanded(child: SmithChartView()),
-              ],
-            );
-          }
-          return const Stack(
-            children: [
-              Positioned.fill(child: SmithChartView()),
-              Positioned(left: 8, top: 8, child: SizedBox(width: 260, child: InputPanel())),
+      const SizedBox(width: 8),
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, label: Text('Z'), tooltip: 'Impedance chart'),
+          ButtonSegment(value: true, label: Text('Y'), tooltip: 'Admittance chart'),
+        ],
+        selected: {settings.inverted},
+        showSelectedIcon: false,
+        onSelectionChanged: (s) => notifier.setInverted(s.first),
+      ),
+      const SizedBox(width: 12),
+    ];
+    const details = SingleChildScrollView(
+      padding: EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Inspector(), SizedBox(height: 8), InputPanel()],
+      ),
+    );
+
+    if (wide) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Hiquency'), actions: actions),
+        body: const Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: 300, child: details),
+            VerticalDivider(width: 1),
+            Expanded(child: CircuitEditorView()),
+            VerticalDivider(width: 1),
+            Expanded(child: SmithChartView()),
+          ],
+        ),
+      );
+    }
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Hiquency'),
+          actions: actions,
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Editor'),
+              Tab(text: 'Chart'),
+              Tab(text: 'Details'),
             ],
-          );
-        },
+          ),
+        ),
+        body: const TabBarView(
+          physics: NeverScrollableScrollPhysics(),
+          children: [CircuitEditorView(), SmithChartView(), details],
+        ),
       ),
     );
   }
