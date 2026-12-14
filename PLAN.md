@@ -1,7 +1,7 @@
 # Hiquency: project plan
 
-Status: proposal. The decisions made so far are written into the sections below; the open
-questions are at the end.
+Status: in progress. Milestones 1 to 4 are done, 5 mostly (see 5.1 for the progress and the
+decisions made while building). The decisions made so far are written into the sections below.
 
 License: [MIT](LICENSE).
 
@@ -135,7 +135,7 @@ FrogNotes already solves much of the infrastructure:
 | File manager (folders, move/copy/rename, thumbnails) | `lib/features/file_manager/` | adapt to the circuit file type |
 | Tabs | `lib/features/tabs/` (`app_shell.dart`, `tabs_notifier.dart`) | as is |
 | Smith chart drawing (grid, inverted, rings, scales) | `lib/features/editor/figures/smith_chart.dart` | chart background; draw the paths on top |
-| Interactive viewer (pinch/pan) | `lib/custom_widgets/custom_interactive_viewer.dart` | both views |
+| Interactive viewer (pinch/pan) | `lib/custom_widgets/custom_interactive_viewer.dart` | not taken over (milestone 2): it is a fork of Flutter's viewer built around FrogNotes' stylus gesture detector. The chart has its own small zoom/pan instead, which redraws the grid at the settled zoom so lines and text keep their size and more grid lines appear |
 | Riverpod state, l10n | `lib/core/` | same structure |
 
 **Not taken over:**
@@ -284,6 +284,45 @@ the drawing.
 8. **Editing on the chart** (drag a segment end to change the value).
 9. Later: wire tool with corners, combined shunt branches, stubs, frequency sweep, lossy
    lines, export (PNG/PDF), sharing.
+
+### 5.1 Progress
+
+| Milestone | State |
+|---|---|
+| 1 Skeleton | Done. 100 % line coverage of `rf/`; CI in `.github/workflows/checks.yml` |
+| 2 Chart | Done |
+| 3 Ladder derivation | Done (`lib/rf/ladder.dart`) |
+| 4 Editor | Done, with more editing help than planned (below) |
+| 5 Layout | Mostly: side by side on wide screens, tabs on narrow ones, selection shared between editor, chart and panel. Missing: a draggable divider |
+| 6 to 9 | Not started |
+
+Decisions and changes while building:
+
+- **Viewer not copied from FrogNotes.** Its `CustomInteractiveViewer` is a fork of Flutter's
+  viewer built around FrogNotes' stylus gesture detector. Both views have their own small
+  zoom/pan (`view_transform.dart`) instead. The chart redraws its grid once the zoom settles,
+  so lines and text keep their size and finer grid lines appear when zooming in.
+- **Smith chart grid copied** from FrogNotes (`smith_grid.dart`) and placed by centre and
+  radius. The rings are only left out below a chart radius of 12 mm (FrogNotes: 25 mm), so a
+  chart beside the editor on a tablet keeps them. The radially scaled parameters below the
+  chart are not shown yet.
+- **Transforms work on Γ** instead of Z, so open circuits (Γ = 1) need no special cases.
+- **`Element` is `LumpedElement`** in `rf/`; `Element` clashes with Flutter.
+- **`package:material_ui`** instead of `package:flutter/material.dart`, which is deprecated
+  from Flutter 3.47 on. Code copied from FrogNotes needs its import changed.
+- **Wires are routed automatically** (A* on the grid, `wire_router.dart`): only right angles,
+  never through part bodies or past other terminals and junctions; wires of other nets are
+  avoided, wires of the same net may share a path. Dots are computed from the drawn lines of
+  each net. Wires store only their two ends, as in 4.4 with `points` left empty.
+- **The wiring is tidied after every edit**: no loops within a net, junctions only where three
+  or more wires meet, nothing dangling; connecting what is already connected does nothing.
+- **Editing help** beyond the plan: insert a part into a wire (drop it on the wire, or select
+  the wire and tap the palette), move wire ends with handles, disconnect a part, undo/redo
+  (also Ctrl+Z / Ctrl+Y), Delete key.
+- The single-stub test uses the stub's equivalent shunt C or L; stubs as elements come later.
+
+Known gaps: circuits are not saved; labels can overlap neighbouring parts or wires; deleting
+a series part leaves a gap instead of joining the wires; no l10n yet (English only).
 
 ## 6. Milestone 1 in detail
 

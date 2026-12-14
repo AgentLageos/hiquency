@@ -1,0 +1,16 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - linux/**
+
+formatter:
+  page_width: 100
+
+linter:
+  rules:
+    unawaited_futures: true
+    prefer_final_fields: true
+    prefer_final_locals: true
