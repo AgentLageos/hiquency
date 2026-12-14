@@ -59,11 +59,13 @@ void main() {
       expect(formatSi(1), '1');
       expect(formatSi(0.001), '1m');
       expect(formatSi(1e-15), '1f');
-      expect(formatSi(2.4e9, unit: 'Hz'), '2.4GHz');
-      expect(formatSi(1.23456e-6, unit: 'F'), '1.23µF');
+      expect(formatSi(2.4e9, unit: 'Hz'), '2.4 GHz');
+      expect(formatSi(1.23456e-6, unit: 'F'), '1.23 µF');
       expect(formatSi(-47e3), '-47k');
-      expect(formatSi(0, unit: 'Ω'), '0Ω');
+      expect(formatSi(0, unit: 'Ω'), '0 Ω');
       expect(formatSi(12.5), '12.5');
+      expect(formatSi(2e-3, unit: 'S'), '2 mS');
+      expect(formatSi(1e-18, unit: 'F'), '1e-18 F');
     });
 
     test('significant digits and rounding across a prefix', () {
@@ -77,7 +79,7 @@ void main() {
     test('out of range and special values', () {
       expect(formatSi(1e-18), '1e-18');
       expect(formatSi(2.5e16), '2.5e+16');
-      expect(formatSi(double.infinity, unit: 'Ω'), '∞Ω');
+      expect(formatSi(double.infinity, unit: 'Ω'), '∞ Ω');
       expect(formatSi(double.negativeInfinity), '-∞');
       expect(formatSi(double.nan), 'NaN');
     });
@@ -89,6 +91,7 @@ void main() {
       for (final text in ['4.7n', '2.2k', '100', '1f', '330µ', '1.5G', '-47m']) {
         expect(formatSi(parseSi(text)!), text);
       }
+      expect(parseSi(formatSi(4.7e-9, unit: 'H'), unit: 'H'), closeTo(4.7e-9, 1e-24));
     });
   });
 }

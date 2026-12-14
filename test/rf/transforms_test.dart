@@ -58,7 +58,7 @@ void main() {
       for (var i = 0; i < 200; i++) {
         final z = Complex(random.nextDouble() * 200, (random.nextDouble() - 0.5) * 400);
         final element = switch (i % 3) {
-          0 => Resistor(1 + random.nextDouble() * 200) as Element,
+          0 => Resistor(1 + random.nextDouble() * 200) as LumpedElement,
           1 => Inductor(1e-9 + random.nextDouble() * 200e-9),
           _ => Capacitor(1e-12 + random.nextDouble() * 50e-12),
         };

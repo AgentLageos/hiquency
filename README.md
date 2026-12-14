@@ -3,7 +3,7 @@
 Design RF matching networks from resistors, inductors, capacitors and transmission lines, and
 watch on a Smith chart how each element transforms the impedance.
 
-Status: milestone 1 (project skeleton and RF engine). See [PLAN.md](PLAN.md) for the features and
+Status: milestone 2 (Smith chart with zoom and pan, Z_ref and admittance settings, a fixed test circuit). See [PLAN.md](PLAN.md) for the features and
 milestones.
 
 ## Building

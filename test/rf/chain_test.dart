@@ -67,7 +67,7 @@ void main() {
       // tan. Open and shorted stubs as their own elements come later (PLAN 4.2).
       const f = 2e9, z0 = 50.0;
       final w = 2 * math.pi * f;
-      Element openStub(double lambdas) {
+      LumpedElement openStub(double lambdas) {
         final b = math.tan(2 * math.pi * lambdas) / z0;
         return b > 0 ? Capacitor(b / w) : Inductor(-1 / (w * b));
       }

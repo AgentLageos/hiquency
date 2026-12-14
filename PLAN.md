@@ -135,7 +135,7 @@ FrogNotes already solves much of the infrastructure:
 | File manager (folders, move/copy/rename, thumbnails) | `lib/features/file_manager/` | adapt to the circuit file type |
 | Tabs | `lib/features/tabs/` (`app_shell.dart`, `tabs_notifier.dart`) | as is |
 | Smith chart drawing (grid, inverted, rings, scales) | `lib/features/editor/figures/smith_chart.dart` | chart background; draw the paths on top |
-| Interactive viewer (pinch/pan) | `lib/custom_widgets/custom_interactive_viewer.dart` | both views |
+| Interactive viewer (pinch/pan) | `lib/custom_widgets/custom_interactive_viewer.dart` | not taken over (milestone 2): it is a fork of Flutter's viewer built around FrogNotes' stylus gesture detector. The chart has its own small zoom/pan instead, which redraws the grid at the settled zoom so lines and text keep their size and more grid lines appear |
 | Riverpod state, l10n | `lib/core/` | same structure |
 
 **Not taken over:**

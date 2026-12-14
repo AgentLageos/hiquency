@@ -4,15 +4,15 @@ import 'complex.dart';
 import 'line_length.dart';
 
 /// A lumped element (R, L or C) with an impedance at a frequency.
-sealed class Element {
-  const Element();
+sealed class LumpedElement {
+  const LumpedElement();
 
   /// The impedance in Ω at [frequency] in Hz.
   Complex impedance(double frequency);
 }
 
 /// A resistor of [resistance] Ω.
-final class Resistor extends Element {
+final class Resistor extends LumpedElement {
   Resistor(this.resistance) {
     _checkPositive(resistance, 'resistance');
   }
@@ -30,7 +30,7 @@ final class Resistor extends Element {
 }
 
 /// An inductor of [inductance] H: `Z = jωL`.
-final class Inductor extends Element {
+final class Inductor extends LumpedElement {
   Inductor(this.inductance) {
     _checkPositive(inductance, 'inductance');
   }
@@ -48,7 +48,7 @@ final class Inductor extends Element {
 }
 
 /// A capacitor of [capacitance] F: `Z = 1 / (jωC)`.
-final class Capacitor extends Element {
+final class Capacitor extends LumpedElement {
   Capacitor(this.capacitance) {
     _checkPositive(capacitance, 'capacitance');
   }

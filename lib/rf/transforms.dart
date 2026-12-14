@@ -55,7 +55,7 @@ sealed class Stage {
 final class SeriesStage extends Stage {
   const SeriesStage(this.element);
 
-  final Element element;
+  final LumpedElement element;
 
   @override
   Complex apply(Complex gamma, double frequency, double zRef, {double fraction = 1}) {
@@ -72,7 +72,7 @@ final class SeriesStage extends Stage {
 final class ShuntStage extends Stage {
   const ShuntStage(this.element);
 
-  final Element element;
+  final LumpedElement element;
 
   @override
   Complex apply(Complex gamma, double frequency, double zRef, {double fraction = 1}) {
