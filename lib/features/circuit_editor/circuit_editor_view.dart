@@ -29,7 +29,7 @@ class CircuitEditorView extends ConsumerStatefulWidget {
   ConsumerState<CircuitEditorView> createState() => _CircuitEditorViewState();
 }
 
-enum _Mode { none, pan, part, junction, wire }
+enum _Mode { none, pan, part, junction, wire, reconnect }
 
 class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
   /// Hit distance on the screen, in logical pixels.
@@ -42,6 +42,16 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
   String? _dragId;
   Offset _grab = Offset.zero;
   DragWire? _dragWire;
+
+  /// Reconnecting: whether the dragged end is the wire's `from` end.
+  bool _reconnectStart = false;
+
+  /// While dragging a free two-terminal part: the wire it would be inserted into on release.
+  String? _insertTarget;
+
+  /// The circuit when the drag started (wires are rerouted around the moving part, so the
+  /// insertion target is looked up in the routes from before).
+  CircuitDoc? _startDoc;
   Offset _lastFocal = Offset.zero;
   double _lastScale = 1;
 
@@ -77,11 +87,36 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
     );
   }
 
-  /// Adds a part of [kind] in the middle of the view and selects it.
+  /// Adds a part of [kind] and selects it: into the selected wire if there is one and the
+  /// part has two terminals, else in the middle of the view.
   void addPart(PartKind kind) {
-    final center = _toGrid(Offset(_size.width / 2, _size.height / 2));
-    final id = ref.read(circuitProvider.notifier).addPart(kind, center);
+    final notifier = ref.read(circuitProvider.notifier);
+    final doc = ref.read(circuitProvider);
+    final selection = ref.read(selectionProvider);
+    String? id;
+    if (doc.wires.any((w) => w.id == selection)) id = notifier.addPartIntoWire(kind, selection!);
+    id ??= notifier.addPart(kind, _toGrid(Offset(_size.width / 2, _size.height / 2)));
     ref.read(selectionProvider.notifier).select(id);
+  }
+
+  /// The wire a free two-terminal part [partId] at [position] would be inserted into.
+  String? _insertionWire(String partId, Offset position) {
+    final doc = ref.read(circuitProvider), start = _startDoc;
+    final part = doc.part(partId);
+    if (start == null || part == null || !part.isElement) return null;
+    if (part.localTerminals.keys.any((t) => doc.isConnected('$partId.$t'))) return null;
+    String? best;
+    var bestDistance = 1.0; // grid units from the part's centre
+    for (final w in start.wires) {
+      final route = start.routes[w.id];
+      if (route == null) continue;
+      final d = (nearestOnPolyline(position, route) - position).distance;
+      if (d <= bestDistance) {
+        bestDistance = d;
+        best = w.id;
+      }
+    }
+    return best;
   }
 
   void _onScaleStart(ScaleStartDetails d) {
@@ -95,6 +130,26 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
     }
     final doc = ref.read(circuitProvider);
     final p = _toGrid(down);
+    // The ends of a selected wire are handles: dragging one moves that end.
+    final selected = ref.read(selectionProvider);
+    final wire = doc.wires.where((w) => w.id == selected).firstOrNull;
+    final route = wire == null ? null : doc.wireRoute(wire);
+    if (wire != null && route != null) {
+      for (final (atStart, end, fixed, fixedEnd) in [
+        (true, route.first, route.last, wire.to),
+        (false, route.last, route.first, wire.from),
+      ]) {
+        if ((end - p).distance <= _tolerance) {
+          setState(() {
+            _mode = _Mode.reconnect;
+            _dragId = wire.id;
+            _reconnectStart = atStart;
+            _dragWire = DragWire(fixed, p, direction: doc.endpointDirection(fixedEnd));
+          });
+          return;
+        }
+      }
+    }
     switch (hitTest(doc, p, _tolerance)) {
       case TerminalHit(:final endpoint):
         _mode = _Mode.wire;
@@ -107,11 +162,14 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
       case JunctionHit(:final id):
         _mode = _Mode.junction;
         _dragId = id;
+        ref.read(circuitProvider.notifier).beginGesture();
         _grab = doc.junction(id)!.position - p;
         ref.read(selectionProvider.notifier).select(id);
       case PartHit(:final id):
         _mode = _Mode.part;
         _dragId = id;
+        _startDoc = doc;
+        ref.read(circuitProvider.notifier).beginGesture();
         _grab = doc.part(id)!.position - p;
         ref.read(selectionProvider.notifier).select(id);
       case WireHit() || null:
@@ -136,6 +194,8 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
         });
       case _Mode.part:
         notifier.movePart(_dragId!, p + _grab);
+        final target = _insertionWire(_dragId!, p + _grab);
+        if (target != _insertTarget) setState(() => _insertTarget = target);
       case _Mode.junction:
         notifier.moveJunction(_dragId!, p + _grab);
       case _Mode.wire:
@@ -146,6 +206,16 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
             p,
             direction: doc.endpointDirection(_dragId!),
             valid: _dropTarget(doc, p) != null,
+          );
+        });
+      case _Mode.reconnect:
+        final doc = ref.read(circuitProvider);
+        setState(() {
+          _dragWire = DragWire(
+            _dragWire!.from,
+            p,
+            direction: _dragWire!.direction,
+            valid: _reconnectTarget(doc, p) != null,
           );
         });
       case _Mode.none:
@@ -166,21 +236,61 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
     };
   }
 
+  /// Where the dragged end of wire [_dragId] would go at [p]: not onto the wire itself or its
+  /// other end.
+  EditorHit? _reconnectTarget(CircuitDoc doc, Offset p) {
+    final wire = doc.wires.firstWhere((w) => w.id == _dragId);
+    final fixed = _reconnectStart ? wire.to : wire.from;
+    final hit = hitTest(doc, p, _tolerance);
+    return switch (hit) {
+      TerminalHit(:final endpoint) when endpoint != fixed => hit,
+      JunctionHit(:final id) when id != fixed => hit,
+      WireHit(:final id) when id != wire.id => hit,
+      _ => null,
+    };
+  }
+
+  /// [point] on the grid if that is still on wire [id] (wires run along the grid).
+  static Offset _onWire(CircuitDoc doc, String id, Offset point) {
+    final route = doc.wireRoute(doc.wires.firstWhere((w) => w.id == id))!;
+    final snapped = snap(point);
+    return (nearestOnPolyline(snapped, route) - snapped).distance < 1e-6 ? snapped : point;
+  }
+
   void _onScaleEnd(ScaleEndDetails d) {
+    final notifier = ref.read(circuitProvider.notifier);
+    if (_mode == _Mode.part) {
+      if (_insertTarget != null) notifier.insertIntoWire(_dragId!, _insertTarget!);
+      notifier.endGesture();
+    }
+    if (_mode == _Mode.junction) notifier.endGesture();
+    if (_mode == _Mode.reconnect && _dragWire != null) {
+      final doc = ref.read(circuitProvider);
+      switch (_reconnectTarget(doc, _dragWire!.to)) {
+        case TerminalHit(:final endpoint):
+          notifier.reconnect(_dragId!, atStart: _reconnectStart, endpoint: endpoint);
+        case JunctionHit(:final id):
+          notifier.reconnect(_dragId!, atStart: _reconnectStart, endpoint: id);
+        case WireHit(:final id, :final point):
+          notifier.reconnectToWire(
+            _dragId!,
+            atStart: _reconnectStart,
+            targetId: id,
+            point: _onWire(doc, id, point),
+          );
+        default:
+          break;
+      }
+    }
     if (_mode == _Mode.wire && _dragWire != null) {
       final doc = ref.read(circuitProvider);
-      final notifier = ref.read(circuitProvider.notifier);
       switch (_dropTarget(doc, _dragWire!.to)) {
         case TerminalHit(:final endpoint):
           notifier.connect(_dragId!, endpoint);
         case JunctionHit(:final id):
           notifier.connect(_dragId!, id);
         case WireHit(:final id, :final point):
-          // On a grid point if that is on the wire too (wires run along the grid).
-          final route = doc.wireRoute(doc.wires.firstWhere((w) => w.id == id))!;
-          final snapped = snap(point);
-          final onWire = (nearestOnPolyline(snapped, route) - snapped).distance < 1e-6;
-          notifier.connectToWire(_dragId!, id, onWire ? snapped : point);
+          notifier.connectToWire(_dragId!, id, _onWire(doc, id, point));
         default:
           break;
       }
@@ -189,6 +299,8 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
       _mode = _Mode.none;
       _dragId = null;
       _dragWire = null;
+      _insertTarget = null;
+      _startDoc = null;
     });
   }
 
@@ -212,7 +324,10 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
 
     return Column(
       children: [
-        PartPalette(onAdd: addPart),
+        PartPalette(
+          onAdd: addPart,
+          insertInto: doc.wires.any((w) => w.id == selection) ? selection : null,
+        ),
         const Divider(height: 1),
         Expanded(
           child: LayoutBuilder(
@@ -256,6 +371,7 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
                         selection: selection,
                         errorParts: errors,
                         dragWire: _dragWire,
+                        insertTarget: _insertTarget,
                       ),
                     ),
                   ),
@@ -271,9 +387,12 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
 
 /// Buttons that add parts.
 class PartPalette extends StatelessWidget {
-  const PartPalette({super.key, required this.onAdd});
+  const PartPalette({super.key, required this.onAdd, this.insertInto});
 
   final ValueChanged<PartKind> onAdd;
+
+  /// The selected wire: R, L, C and lines are inserted into it.
+  final String? insertInto;
 
   static const _entries = [
     (PartKind.resistor, 'R', 'Resistor'),
@@ -292,17 +411,30 @@ class PartPalette extends StatelessWidget {
       child: Wrap(
         spacing: 6,
         runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final (kind, label, tooltip) in _entries)
             Tooltip(
-              message: 'Add ${tooltip.toLowerCase()}',
+              message: insertInto != null && kind.index <= PartKind.line.index
+                  ? 'Insert ${tooltip.toLowerCase()} into $insertInto'
+                  : 'Add ${tooltip.toLowerCase()}',
               child: ActionChip(
                 key: Key('add-${kind.name}'),
-                avatar: const Icon(Icons.add, size: 16),
+                avatar: Icon(
+                  insertInto != null && kind.index <= PartKind.line.index
+                      ? Icons.call_merge
+                      : Icons.add,
+                  size: 16,
+                ),
                 label: Text(label),
                 visualDensity: VisualDensity.compact,
                 onPressed: () => onAdd(kind),
               ),
+            ),
+          if (insertInto != null)
+            Text(
+              'R, L, C and TL go into $insertInto',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
         ],
       ),

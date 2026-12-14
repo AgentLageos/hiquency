@@ -72,6 +72,7 @@ class EditorPainter extends CustomPainter {
     this.selection,
     this.errorParts = const {},
     this.dragWire,
+    this.insertTarget,
   });
 
   final CircuitDoc doc;
@@ -81,6 +82,9 @@ class EditorPainter extends CustomPainter {
   final String? selection;
   final Set<String> errorParts;
   final DragWire? dragWire;
+
+  /// The wire a dragged part would be inserted into.
+  final String? insertTarget;
 
   static const double _stroke = 0.1;
 
@@ -115,6 +119,17 @@ class EditorPainter extends CustomPainter {
       final route = doc.wireRoute(w);
       if (route == null) continue;
       final path = Path()..addPolygon(route, false);
+      if (w.id == insertTarget) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = colors.selection.withValues(alpha: 0.55)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.6
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+      }
       if (w.id == selection) {
         canvas.drawPath(
           path,
@@ -145,6 +160,16 @@ class EditorPainter extends CustomPainter {
     }
     for (final p in doc.openEnds) {
       canvas.drawCircle(p, 0.28, ring);
+    }
+    // Handles at the ends of the selected wire: drag one to move that end.
+    for (final w in doc.wires) {
+      if (w.id != selection) continue;
+      final route = doc.wireRoute(w);
+      if (route == null) continue;
+      for (final end in [route.first, route.last]) {
+        final handle = Rect.fromCenter(center: end, width: 0.6, height: 0.6);
+        canvas.drawRect(handle, Paint()..color = colors.selection);
+      }
     }
     for (final j in doc.junctions) {
       if (j.id == selection) {
@@ -306,7 +331,8 @@ class EditorPainter extends CustomPainter {
       old.partColors != partColors ||
       old.selection != selection ||
       old.errorParts != errorParts ||
-      old.dragWire != dragWire;
+      old.dragWire != dragWire ||
+      old.insertTarget != insertTarget;
 }
 
 /// The value of a part as shown next to its symbol.

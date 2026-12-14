@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'features/circuit_editor/circuit_editor_view.dart';
+import 'features/circuit_editor/circuit_notifier.dart';
 import 'features/circuit_editor/inspector.dart';
 import 'features/settings/chart_settings.dart';
 import 'features/smith_chart/input_panel.dart';
@@ -43,7 +45,22 @@ class HomeShell extends ConsumerWidget {
     final settings = ref.watch(chartSettingsProvider);
     final notifier = ref.read(chartSettingsProvider.notifier);
     final wide = MediaQuery.sizeOf(context).width >= wideLayoutWidth;
+    final history = ref.watch(historyProvider);
+    final circuit = ref.read(circuitProvider.notifier);
     final actions = [
+      IconButton(
+        key: const Key('undo'),
+        tooltip: 'Undo (Ctrl+Z)',
+        icon: const Icon(Icons.undo),
+        onPressed: history.canUndo ? circuit.undo : null,
+      ),
+      IconButton(
+        key: const Key('redo'),
+        tooltip: 'Redo (Ctrl+Y)',
+        icon: const Icon(Icons.redo),
+        onPressed: history.canRedo ? circuit.redo : null,
+      ),
+      const SizedBox(width: 8),
       TextButton(
         key: const Key('zRefButton'),
         onPressed: () => _editZRef(context, ref),
@@ -69,41 +86,64 @@ class HomeShell extends ConsumerWidget {
       ),
     );
 
+    Widget withShortcuts(Widget child) => CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true): circuit.undo,
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): circuit.redo,
+        const SingleActivator(LogicalKeyboardKey.keyY, control: true): circuit.redo,
+        const SingleActivator(LogicalKeyboardKey.delete): () => _deleteSelection(ref),
+        const SingleActivator(LogicalKeyboardKey.backspace): () => _deleteSelection(ref),
+      },
+      child: Focus(autofocus: true, child: child),
+    );
+
     if (wide) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Hiquency'), actions: actions),
-        body: const Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(width: 300, child: details),
-            VerticalDivider(width: 1),
-            Expanded(child: CircuitEditorView()),
-            VerticalDivider(width: 1),
-            Expanded(child: SmithChartView()),
-          ],
-        ),
-      );
-    }
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Hiquency'),
-          actions: actions,
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Editor'),
-              Tab(text: 'Chart'),
-              Tab(text: 'Details'),
+      return withShortcuts(
+        Scaffold(
+          appBar: AppBar(title: const Text('Hiquency'), actions: actions),
+          body: const Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: 300, child: details),
+              VerticalDivider(width: 1),
+              Expanded(child: CircuitEditorView()),
+              VerticalDivider(width: 1),
+              Expanded(child: SmithChartView()),
             ],
           ),
         ),
-        body: const TabBarView(
-          physics: NeverScrollableScrollPhysics(),
-          children: [CircuitEditorView(), SmithChartView(), details],
+      );
+    }
+    return withShortcuts(
+      DefaultTabController(
+        length: 3,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Hiquency'),
+            actions: actions,
+            bottom: const TabBar(
+              tabs: [
+                Tab(text: 'Editor'),
+                Tab(text: 'Chart'),
+                Tab(text: 'Details'),
+              ],
+            ),
+          ),
+          body: const TabBarView(
+            physics: NeverScrollableScrollPhysics(),
+            children: [CircuitEditorView(), SmithChartView(), details],
+          ),
         ),
       ),
     );
+  }
+
+  /// Deletes the selected part, junction or wire.
+  static void _deleteSelection(WidgetRef ref) {
+    final id = ref.read(selectionProvider);
+    if (id == null) return;
+    ref.read(circuitProvider.notifier).delete(id);
+    ref.read(selectionProvider.notifier).select(null);
   }
 
   Future<void> _editZRef(BuildContext context, WidgetRef ref) async {
