@@ -3,7 +3,7 @@
 Design RF matching networks from resistors, inductors, capacitors and transmission lines, and
 watch on a Smith chart how each element transforms the impedance.
 
-Status: milestone 2 (Smith chart with zoom and pan, Z_ref and admittance settings, a fixed test circuit). See [PLAN.md](PLAN.md) for the features and
+Status: milestone 3 (Smith chart with a fixed test circuit; the RF engine derives series/shunt ladders from free drawings). See [PLAN.md](PLAN.md) for the features and
 milestones.
 
 ## Building
@@ -21,7 +21,8 @@ flutter test
 ## Layout
 
 - `lib/rf/`: the RF engine in plain Dart (no Flutter imports, checked by a test): complex
-  numbers, SI units, elements, line lengths, transforms, chains, figures and segment sampling.
+  numbers, SI units, elements, line lengths, transforms, chains, figures, segment sampling,
+  and the derivation of a ladder from a drawing (`ladder.dart`).
 - `lib/features/`: the UI features (circuit editor, Smith chart, file manager, tabs, settings).
 - `lib/core/`: file format, storage and shared utilities.
 
