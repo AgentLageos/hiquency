@@ -74,6 +74,110 @@ void main() {
       expect(hitTest(doc, const Offset(10.1, 4), 0.5, exceptPart: 'L1'), isNull);
     });
 
+    test('wires run at right angles', () {
+      const right = Offset(1, 0), left = Offset(-1, 0), up = Offset(0, -1), down = Offset(0, 1);
+      // Aligned: straight, also from a lead pointing across (the load's lead up, wire sideways).
+      expect(routeWire(Offset.zero, right, const Offset(5, 0), left), [
+        Offset.zero,
+        const Offset(5, 0),
+      ]);
+      expect(routeWire(Offset.zero, up, const Offset(5, 0), left), [
+        Offset.zero,
+        const Offset(5, 0),
+      ]);
+      // A horizontal and a vertical lead: one corner, leaving each along its lead.
+      expect(routeWire(Offset.zero, right, const Offset(4, 3), up), [
+        Offset.zero,
+        const Offset(4, 0),
+        const Offset(4, 3),
+      ]);
+      expect(routeWire(Offset.zero, down, const Offset(4, 3), left), [
+        Offset.zero,
+        const Offset(0, 3),
+        const Offset(4, 3),
+      ]);
+      // Both horizontal: a Z turning halfway, on the grid.
+      expect(routeWire(Offset.zero, right, const Offset(5, 3), left), [
+        Offset.zero,
+        const Offset(3, 0),
+        const Offset(3, 3),
+        const Offset(5, 3),
+      ]);
+      expect(routeWire(Offset.zero, down, const Offset(3, 4), up), [
+        Offset.zero,
+        const Offset(0, 2),
+        const Offset(3, 2),
+        const Offset(3, 4),
+      ]);
+      // A Z whose middle lands on an end loses the zero-length leg.
+      expect(routeWire(Offset.zero, right, const Offset(1, 3), left), [
+        Offset.zero,
+        const Offset(1, 0),
+        const Offset(1, 3),
+      ]);
+      // Junctions take the other direction; two junctions: horizontal first.
+      expect(routeWire(Offset.zero, right, const Offset(4, 3), null), [
+        Offset.zero,
+        const Offset(4, 0),
+        const Offset(4, 3),
+      ]);
+      expect(routeWire(Offset.zero, null, const Offset(4, 3), left), [
+        Offset.zero,
+        const Offset(0, 3),
+        const Offset(4, 3),
+      ]);
+      expect(routeWire(Offset.zero, null, const Offset(4, 3), null), [
+        Offset.zero,
+        const Offset(4, 0),
+        const Offset(4, 3),
+      ]);
+      // The other end behind the terminal: out along the lead first, then turn.
+      expect(routeWire(Offset.zero, left, const Offset(4, -3), null), [
+        Offset.zero,
+        const Offset(-1, 0),
+        const Offset(-1, -3),
+        const Offset(4, -3),
+      ]);
+      expect(routeWire(const Offset(4, -3), null, Offset.zero, left), [
+        const Offset(4, -3),
+        const Offset(-1, -3),
+        const Offset(-1, 0),
+        Offset.zero,
+      ]);
+      // Straight behind: around (U).
+      expect(routeWire(Offset.zero, left, const Offset(5, 0), null), [
+        Offset.zero,
+        const Offset(-1, 0),
+        const Offset(-1, 2),
+        const Offset(5, 2),
+        const Offset(5, 0),
+      ]);
+      // Every leg of every wire is horizontal or vertical, also after moving a part.
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(circuitProvider.notifier).movePart('L1', const Offset(12, 7));
+      final doc = container.read(circuitProvider);
+      for (final w in doc.wires) {
+        final route = doc.wireRoute(w)!;
+        for (var i = 1; i < route.length; i++) {
+          final d = route[i] - route[i - 1];
+          expect(d.dx == 0 || d.dy == 0, isTrue, reason: '${w.id}: $route');
+        }
+      }
+      expect(doc.endpointDirection('C1.a'), const Offset(0, -1));
+      expect(doc.endpointDirection('j1'), isNull);
+      expect(doc.endpointDirection('X.a'), isNull);
+      expect(doc.wireRoute(const EditorWire('x', 'X.a', 'j1')), isNull);
+      // Wires are hit along their corners.
+      final wire = hitTest(doc, const Offset(9.1, 5.5), 0.3) as WireHit;
+      expect(wire.id, 'w2');
+      expect((wire.point - const Offset(9, 5.5)).distance, lessThan(1e-9));
+      expect(
+        nearestOnPolyline(const Offset(9, 9), [Offset.zero, const Offset(0, 4)]),
+        const Offset(0, 4),
+      );
+    });
+
     test('nearest point and snapping', () {
       expect(
         nearestOnSegment(const Offset(1, 5), Offset.zero, const Offset(4, 0)),

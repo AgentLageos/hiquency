@@ -145,15 +145,21 @@ abstract final class SmithGrid {
     return best;
   }
 
-  /// Places the chart in a box of [size] mm. Too small for the rings and scales: they are left
-  /// out (first the scales). The radius is ≤ 0 if not even the bare chart fits.
-  static GridLayout layout(Size size, {bool rings = true, bool scales = true}) {
+  /// Places the chart in a box of [size] mm. If the chart's radius would drop below
+  /// [minRadius] mm, the rings and scales are left out (first the scales). The radius is ≤ 0 if
+  /// not even the bare chart fits.
+  static GridLayout layout(
+    Size size, {
+    bool rings = true,
+    bool scales = true,
+    double minRadius = 25,
+  }) {
     double outerOf() =>
         math.min(size.width / 2, (size.height - (scales ? _scalesHeight + _scalesGap : 0)) / 2) -
         0.5;
     double chartOf() => outerOf() - (rings ? ringsWidth : 0);
-    if (scales && chartOf() < 25) scales = false;
-    if (rings && chartOf() < 25) rings = false;
+    if (scales && chartOf() < minRadius) scales = false;
+    if (rings && chartOf() < minRadius) rings = false;
     final outer = outerOf();
     final blockHeight = 2 * (outer + 0.5) + (scales ? _scalesGap + _scalesHeight : 0);
     final center = Offset(size.width / 2, (size.height - blockHeight) / 2 + outer + 0.5);

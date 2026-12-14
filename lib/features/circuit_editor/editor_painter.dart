@@ -48,12 +48,14 @@ class EditorColors {
   int get hashCode => Object.hash(ink, grid, selection, error, text);
 }
 
-/// A wire being dragged from a terminal: from [from] to [to], both in grid units.
+/// A wire being dragged from a terminal: from [from] (leaving in [direction]) to [to], both
+/// in grid units.
 class DragWire {
-  const DragWire(this.from, this.to, {this.valid = false});
+  const DragWire(this.from, this.to, {this.direction, this.valid = false});
 
   final Offset from;
   final Offset to;
+  final Offset? direction;
 
   /// Whether it would connect if dropped now.
   final bool valid;
@@ -105,22 +107,26 @@ class EditorPainter extends CustomPainter {
 
     final wirePaint = Paint()
       ..color = colors.ink
+      ..style = PaintingStyle.stroke
       ..strokeWidth = _stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     for (final w in doc.wires) {
-      final a = doc.endpointPosition(w.from), b = doc.endpointPosition(w.to);
-      if (a == null || b == null) continue;
+      final route = doc.wireRoute(w);
+      if (route == null) continue;
+      final path = Path()..addPolygon(route, false);
       if (w.id == selection) {
-        canvas.drawLine(
-          a,
-          b,
+        canvas.drawPath(
+          path,
           Paint()
             ..color = colors.selection.withValues(alpha: 0.4)
+            ..style = PaintingStyle.stroke
             ..strokeWidth = 0.45
-            ..strokeCap = StrokeCap.round,
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
         );
       }
-      canvas.drawLine(a, b, wirePaint);
+      canvas.drawPath(path, wirePaint);
     }
 
     for (final part in doc.parts) {
@@ -141,9 +147,11 @@ class EditorPainter extends CustomPainter {
         );
       }
     }
-    // Terminals: open ones as rings in the error colour.
+    // Terminals: a dot where several wires meet, open ones as rings in the error colour.
     for (final (endpoint, at) in doc.terminals) {
-      if (doc.isConnected(endpoint)) continue;
+      final wires = doc.wires.where((w) => w.touches(endpoint)).length;
+      if (wires >= 2) canvas.drawCircle(at, 0.22, Paint()..color = colors.ink);
+      if (wires > 0) continue;
       canvas.drawCircle(
         at,
         0.28,
@@ -160,7 +168,14 @@ class EditorPainter extends CustomPainter {
         ..color = drag.valid ? colors.selection : colors.ink.withValues(alpha: 0.6)
         ..strokeWidth = _stroke * 1.5
         ..strokeCap = StrokeCap.round;
-      canvas.drawLine(drag.from, drag.to, paint);
+      canvas.drawPath(
+        Path()..addPolygon(routeWire(drag.from, drag.direction, snap(drag.to), null), false),
+        Paint()
+          ..color = paint.color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = paint.strokeWidth
+          ..strokeJoin = StrokeJoin.round,
+      );
       canvas.drawCircle(drag.to, drag.valid ? 0.35 : 0.2, paint);
     }
     canvas.restore();

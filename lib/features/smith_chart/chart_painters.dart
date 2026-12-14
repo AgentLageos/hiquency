@@ -9,13 +9,17 @@ import 'view_transform.dart';
 /// Logical pixels per mm of the grid drawing (160 dpi, Flutter's logical pixel).
 const double pxPerMm = 160 / 25.4;
 
+/// The smallest chart radius (mm) that keeps the rings: below it they are left out. Lower
+/// than FrogNotes' 25 mm, so a chart beside the editor on a tablet keeps them.
+const double minChartRadiusMm = 12;
+
 /// Where the chart sits in a viewport at zoom 1, in logical pixels.
 class ChartGeometry {
   ChartGeometry._(this.size, this.center, this.radius, this.rings);
 
   /// Places the chart in a viewport of [size] logical pixels, with the rings if they fit.
   factory ChartGeometry.fit(Size size) {
-    final layout = SmithGrid.layout(size / pxPerMm, scales: false);
+    final layout = SmithGrid.layout(size / pxPerMm, scales: false, minRadius: minChartRadiusMm);
     return ChartGeometry._(size, layout.center * pxPerMm, layout.radius * pxPerMm, layout.rings);
   }
 

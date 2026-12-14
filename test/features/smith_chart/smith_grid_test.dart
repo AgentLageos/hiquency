@@ -22,6 +22,10 @@ void main() {
       expect(bare.rings, isFalse);
       expect(bare.radius, closeTo(29.5, 1e-9));
       expect(SmithGrid.layout(const Size(0.5, 0.5)).radius, lessThanOrEqualTo(0));
+      // A lower minimum keeps the rings in a smaller box (the app's chart beside the editor).
+      final small = SmithGrid.layout(const Size(75, 100), scales: false, minRadius: 12);
+      expect(small.rings, isTrue);
+      expect(small.radius, closeTo(37 - SmithGrid.ringsWidth, 1e-9));
     });
 
     test('centred in the box', () {

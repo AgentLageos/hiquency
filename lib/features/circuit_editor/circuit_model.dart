@@ -43,6 +43,19 @@ class EditorPart {
     PartKind.ground => const {'a': Offset(0, -1)},
   };
 
+  /// The direction each terminal's lead points out of the part, unrotated. Wires leave a
+  /// terminal in this direction.
+  Map<String, Offset> get localDirections => switch (kind) {
+    PartKind.resistor ||
+    PartKind.inductor ||
+    PartKind.capacitor ||
+    PartKind.line => const {'a': Offset(-1, 0), 'b': Offset(1, 0)},
+    PartKind.load || PartKind.source || PartKind.ground => const {'a': Offset(0, -1)},
+  };
+
+  /// The direction of [terminal]'s lead, rotated with the part.
+  Offset direction(String terminal) => rotate(localDirections[terminal]!, rotation);
+
   /// The body's box relative to the part, unrotated, in grid units (for hits and highlights).
   Rect get localBounds => switch (kind) {
     PartKind.resistor ||
@@ -160,6 +173,24 @@ class CircuitDoc {
     final terminal = endpoint.substring(dot + 1);
     if (part == null || !part.localTerminals.containsKey(terminal)) return null;
     return part.terminal(terminal);
+  }
+
+  /// The direction a wire leaves [endpoint] in: the terminal's lead, or null for a junction
+  /// (or an endpoint that does not exist).
+  Offset? endpointDirection(String endpoint) {
+    final dot = endpoint.indexOf('.');
+    if (dot < 0) return null;
+    final part = this.part(endpoint.substring(0, dot));
+    final terminal = endpoint.substring(dot + 1);
+    if (part == null || !part.localDirections.containsKey(terminal)) return null;
+    return part.direction(terminal);
+  }
+
+  /// The path of wire [w] at right angles (see [routeWire]), or null if an endpoint is missing.
+  List<Offset>? wireRoute(EditorWire w) {
+    final a = endpointPosition(w.from), b = endpointPosition(w.to);
+    if (a == null || b == null) return null;
+    return routeWire(a, endpointDirection(w.from), b, endpointDirection(w.to));
   }
 
   /// All terminal endpoints with their positions.
@@ -320,13 +351,13 @@ EditorHit? hitTest(CircuitDoc doc, Offset p, double tolerance, {String? exceptPa
   WireHit? wire;
   var wireDistance = tolerance;
   for (final w in doc.wires) {
-    final a = doc.endpointPosition(w.from), b = doc.endpointPosition(w.to);
-    if (a == null || b == null) continue;
+    final route = doc.wireRoute(w);
+    if (route == null) continue;
     if (exceptPart != null &&
         (w.from.startsWith('$exceptPart.') || w.to.startsWith('$exceptPart.'))) {
       continue;
     }
-    final q = nearestOnSegment(p, a, b);
+    final q = nearestOnPolyline(p, route);
     final d = (q - p).distance;
     if (d <= wireDistance) {
       wireDistance = d;
@@ -334,6 +365,86 @@ EditorHit? hitTest(CircuitDoc doc, Offset p, double tolerance, {String? exceptPa
     }
   }
   return wire;
+}
+
+/// A wire from [a] to [b] with right angles only. It leaves a terminal along its lead
+/// ([dirA], [dirB]; null for a junction, which takes the other direction):
+/// - aligned ends: a straight line
+/// - one end horizontal, the other vertical: one corner (L)
+/// - both horizontal or both vertical: two corners, turning halfway on the grid (Z)
+///
+/// If the other end lies behind a terminal, the wire first goes one grid unit out along the
+/// lead and turns there, so it does not run back over its own part. If it lies straight
+/// behind, the wire goes around it (U).
+List<Offset> routeWire(Offset a, Offset? dirA, Offset b, Offset? dirB) {
+  final head = [a], tail = [b];
+  var s = a, e = b;
+  var ds = dirA, de = dirB;
+  Offset? around; // set when an end lies straight behind a terminal
+  if (ds != null && _dot(e - s, ds) < -_eps) {
+    final behind = _cross(e - s, ds).abs() < _eps;
+    s += ds;
+    head.add(s);
+    ds = _turnToward(ds, e - s);
+    if (behind) around = ds;
+  }
+  if (de != null && _dot(s - e, de) < -_eps) {
+    final behind = _cross(s - e, de).abs() < _eps;
+    e += de;
+    tail.insert(0, e);
+    de = _turnToward(de, s - e);
+    if (behind) around ??= de;
+  }
+  final middle = around != null ? [s, s + around * 2, e + around * 2, e] : _route(s, ds, e, de);
+  return _withoutZeroLegs([...head, ...middle.sublist(1, middle.length - 1), ...tail]);
+}
+
+const double _eps = 1e-9;
+
+double _dot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
+
+double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
+
+/// The direction at right angles to [d] that points toward [v] (down or right if neither).
+Offset _turnToward(Offset d, Offset v) =>
+    d.dy.abs() < _eps ? Offset(0, v.dy < 0 ? -1 : 1) : Offset(v.dx < 0 ? -1 : 1, 0);
+
+List<Offset> _route(Offset a, Offset? dirA, Offset b, Offset? dirB) {
+  if ((a.dx - b.dx).abs() < _eps || (a.dy - b.dy).abs() < _eps) return [a, b];
+  bool? horizontalA = dirA == null ? null : dirA.dy.abs() < _eps;
+  bool? horizontalB = dirB == null ? null : dirB.dy.abs() < _eps;
+  if (horizontalA == null && horizontalB == null) {
+    horizontalA = true;
+    horizontalB = false;
+  }
+  horizontalA ??= !horizontalB!;
+  horizontalB ??= !horizontalA;
+  if (horizontalA && !horizontalB) return [a, Offset(b.dx, a.dy), b];
+  if (!horizontalA && horizontalB) return [a, Offset(a.dx, b.dy), b];
+  if (horizontalA) {
+    final mid = ((a.dx + b.dx) / 2).roundToDouble();
+    return [a, Offset(mid, a.dy), Offset(mid, b.dy), b];
+  }
+  final mid = ((a.dy + b.dy) / 2).roundToDouble();
+  return [a, Offset(a.dx, mid), Offset(b.dx, mid), b];
+}
+
+List<Offset> _withoutZeroLegs(List<Offset> points) {
+  final result = <Offset>[points.first];
+  for (final p in points.skip(1)) {
+    if ((p - result.last).distance > _eps) result.add(p);
+  }
+  return result;
+}
+
+/// The point of the polyline [points] nearest to [p].
+Offset nearestOnPolyline(Offset p, List<Offset> points) {
+  var best = points.first;
+  for (var i = 1; i < points.length; i++) {
+    final q = nearestOnSegment(p, points[i - 1], points[i]);
+    if ((q - p).distance < (best - p).distance) best = q;
+  }
+  return best;
 }
 
 /// The point of the segment [a]–[b] nearest to [p].

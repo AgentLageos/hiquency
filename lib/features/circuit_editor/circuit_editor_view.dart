@@ -99,7 +99,11 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
       case TerminalHit(:final endpoint):
         _mode = _Mode.wire;
         _dragId = endpoint;
-        _dragWire = DragWire(doc.endpointPosition(endpoint)!, p);
+        _dragWire = DragWire(
+          doc.endpointPosition(endpoint)!,
+          p,
+          direction: doc.endpointDirection(endpoint),
+        );
       case JunctionHit(:final id):
         _mode = _Mode.junction;
         _dragId = id;
@@ -140,6 +144,7 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
           _dragWire = DragWire(
             doc.endpointPosition(_dragId!)!,
             p,
+            direction: doc.endpointDirection(_dragId!),
             valid: _dropTarget(doc, p) != null,
           );
         });
@@ -171,18 +176,10 @@ class _CircuitEditorViewState extends ConsumerState<CircuitEditorView> {
         case JunctionHit(:final id):
           notifier.connect(_dragId!, id);
         case WireHit(:final id, :final point):
-          // On a grid point if that is on the wire too (straight wires along the grid).
-          final w = doc.wires.firstWhere((w) => w.id == id);
+          // On a grid point if that is on the wire too (wires run along the grid).
+          final route = doc.wireRoute(doc.wires.firstWhere((w) => w.id == id))!;
           final snapped = snap(point);
-          final onWire =
-              (nearestOnSegment(
-                        snapped,
-                        doc.endpointPosition(w.from)!,
-                        doc.endpointPosition(w.to)!,
-                      ) -
-                      snapped)
-                  .distance <
-              1e-6;
+          final onWire = (nearestOnPolyline(snapped, route) - snapped).distance < 1e-6;
           notifier.connectToWire(_dragId!, id, onWire ? snapped : point);
         default:
           break;
